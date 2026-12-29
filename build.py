@@ -183,7 +183,7 @@ S.append(system(
              ar(),
              n("Screen loop", "read the screen, recognise it, do that screen's step, repeat"),
              ar(),
-             n("Submit", "rules only, with the member's own code"),
+             n("Submit", "the rules decide when, with the member's own code"),
              ar(),
              n("Proof of filing", "receipt, or exactly one matching claim in Track Claim Status"),
              ar(),
@@ -199,8 +199,8 @@ S.append(system(
              ar("else"),
              n("4 · Ask a person", "their answer becomes a learned fix", "hu"),
          ),
-         '<div class="may"><div><b>The model may</b>click a visible button · pick a dropdown option · press Escape · go back</div>'
-         '<div class="not"><b>The model may not</b>type · submit · verify · request a code</div></div>')],
+         '<div class="may"><div><b>In this step the model may</b>click a visible button · pick a dropdown option · press Escape · go back</div>'
+         '<div class="not"><b>In this step it may not</b>type · submit · verify · request a code</div></div>')],
     [
         ("Customers file through a Chrome extension; staff use a laptop app",
          "One hosted browser for everyone",
@@ -211,9 +211,12 @@ S.append(system(
         ("Order is fixed: rule, learned fix, one AI action, person",
          "The model driving the form",
          "The model is consulted only when rules and learned fixes have nothing, and it gets one action."),
-        ("The model cannot type, submit, verify or request a code",
+        ("On an unknown screen the model cannot type, submit, verify or request a code",
          "Full browser control for the model",
-         "A wrong click can be undone. A wrong filing can't. No filing button is reachable by the model."),
+         "A wrong click can be undone. A wrong filing can't."),
+        ("Rules decide the step; a vision model may help find its button",
+         "Failing when the portal renames a button",
+         "If the known selectors miss, the model returns a position on the screen for the button the rules already chose. That can include Submit, so the filing is still proved afterwards."),
         ("Learned fixes have to earn trust",
          "Keeping every fix forever",
          "Any learned action that fails twice is switched off. Lessons store no member data."),
@@ -223,11 +226,11 @@ S.append(system(
         ("A kill switch back to the previous engine",
          "Rolling back with a deploy",
          "Every run can return to the old engine without a release."),
-        ("Mask before the model sees anything",
-         "Sending the raw screen",
-         "Long numbers are masked before reaching the model, and bank numbers are masked in logs."),
+        ("Mask the page text sent when the agent is stuck",
+         "Sending the raw text",
+         "Long numbers are masked in that text, and bank numbers are masked in logs."),
     ],
-    [("2", "journeys on one engine: claims, transfers"), ("0", "filing buttons the model can press"), ("40 s", "slow-page threshold on the watchdog"), ("~32,800", "lines in the agent module, tests included")],
+    [("2", "journeys on one engine: claims, transfers"), ("1", "AI action at a time on an unknown screen"), ("40 s", "slow-page threshold on the watchdog"), ("~33,900", "lines in the agent module, tests included")],
     ["Chrome extension", "Node.js", "Playwright", "Electron", "LangChain", "Azure OpenAI", "MongoDB", "React"],
     "Release targets (20% faster filing, 30 unassisted claims in a row) are tracked but not reported.",
 ))
@@ -381,6 +384,58 @@ S.append(system(
     "Not back-tested against later fund performance.",
 ))
 
+S.append(system(
+    "07", "transcript", "Turning an advisory call into a cited note",
+    "Thefynprint · Advisory Note extraction engine · in production",
+    "Read the transcript of an advisory call and draft the client's note, keeping out anything the call didn't say.",
+    [fig("7.1", "From transcript to checked facts",
+         flow(
+             n("Parse and segment", "numbered lines, no model"),
+             ar(),
+             n("Repair", "fix names and terms the speech-to-text got wrong", "ai"),
+             ar(),
+             grp(n("Themed sweeps", "five passes, one topic each", "ai"),
+                 n("Line sweep", "what does this line tell us?", "ai"),
+                 n("Questions and answers", "kept for a knowledge base", "ai"), cap="in parallel"),
+             ar(),
+             n("Receipt check", "the quote must be in the cited lines; code, not a model"),
+         ),
+         flow(
+             n("Resolve", "merge what refers to the same thing", "ai"),
+             ar(),
+             grp(n("Normalise", "values and units", "ai"),
+                 n("Verify", "sees only the cited lines, two either side", "ai"), cap="in parallel"),
+             ar(),
+             n("Compose", "the advisory note, from checked facts", "ai"),
+         ))],
+    [
+        ("No receipt, no fact",
+         "Asking the model if it is sure",
+         "Every fact carries line numbers and a quote. Plain code checks the quote is really there. If not, the fact is dropped."),
+        ("The verifier sees only the cited lines",
+         "Giving it the whole call",
+         "With the full context a model talks itself into agreeing. With only the receipt it has to judge the receipt."),
+        ("A doubtful fact is kept but not promoted",
+         "Deleting it",
+         "An invented quote is a fact about the text, so code drops it. A doubtful meaning is a judgement, so it is marked and can't go into the note as confirmed."),
+        ("Two kinds of sweep over the same call",
+         "One large prompt",
+         "Themed sweeps miss the aside that fits no theme. The line sweep misses a fact built from two distant remarks. Duplicates are merged by code."),
+        ("Transcript first in every prompt, instructions last",
+         "Instructions first",
+         "The shared start of the prompt can be cached between passes. Tokens and cached tokens are recorded per pass."),
+        ("Drop the coverage pass from the main path",
+         "Keeping every check",
+         "It took 85 of 149 seconds on a measured run and looked for missed facts, not wrong ones. The checks against invented facts stayed."),
+        ("Mask before embedding",
+         "Filtering at search time",
+         "Questions and answers are embedded only from a masked copy, so one client's details can't surface in another's note."),
+    ],
+    [("5 + 1", "themed sweeps and a line sweep"), ("2", "checks on every fact: code, then model"), ("85 s", "removed from a 149 s run"), ("0", "fallback models")],
+    ["Node.js", "Azure OpenAI", "JSON Schema output", "Embeddings", "MongoDB", "Jest"],
+    "Accuracy against a hand-annotated set of calls. Search over the stored embeddings is not built yet.",
+))
+
 SYSTEMS = "".join(S)
 
 # ---------- system map ----------
@@ -388,7 +443,7 @@ MAP = [
     ("01", "#extraction", "Get the member's EPFO data", "Built-in Playwright scraper, with a Chrome extension as the second route", "login → passbook + service history"),
     ("02", "#rules", "Find what will block the claim", "Rule engine: 9 rule groups, 43 issue codes, no LLM", "record → coded issues"),
     ("", "#other", "Plan the fix", "Plan of Action, turned into a task dependency graph", "issues → ordered tasks"),
-    ("03", "#claims", "File it on the EPFO portal", "Chrome extension for the member, laptop app for staff, AI fenced off from filing", "task → filed claim + receipt"),
+    ("03", "#claims", "File it on the EPFO portal", "Chrome extension for the member, laptop app for staff, rules first, AI only when stuck", "task → filed claim + receipt"),
     ("05", "#grievance", "Or escalate on CPGRAMS", "AI drafts, a person approves, rules file", "notes → grievance number"),
     ("04", "#followup", "Follow it to an outcome", "Passbook first, then the customer, then the portal", "filed claim → approved / rejected / in progress"),
 ]
@@ -401,9 +456,9 @@ OTHER = [
     ("FinRight and Thefynprint", [
         ("Dynamic Task Mind Map", "Turns a frozen Plan of Action into a dependency graph of tasks with owners and due dates. 65 issue types, 191 steps.", ""),
         ("Call Dialer", "Two ranked queues on one engine. Next call is the highest-priority due lead with no live call and a free agent. Queue polled every 20 s.", "Production"),
-        ("Case Summary and Next Plan of Action", "Advisory call transcript to a cited note and deck. A fact reaches the note only if it points to the transcript lines it came from; code checks the citations.", "Production"),
+        ("In-house booking service", "Replaces a third-party scheduler: working hours, holidays, round-robin or group calls, Google Calendar. A unique index settles two people booking the same slot, and a repeated request returns the first booking.", "2026"),
         ("Domestic and Global Fund Analyzer", "XIRR from dated cash flows, an index comparison that replays the client's own purchases, look-through allocation, overlap and cost.", "Production"),
-        ("Content Management System", "Internal platform: five workspaces, module-level permissions, 677 backend test files. The screener, analyzer and advisory notes were built as modules inside it.", "Production"),
+        ("Content Management System", "Internal platform: five workspaces, module-level permissions, 685 backend test files. The screener, analyzer and advisory notes (section 07) were built as modules inside it.", "Production"),
         ("Key Insights on Articles", "AI takeaways drafted in one click, edited and owned by the editor, stored with the article so readers never wait on a model.", "Production"),
         ('Check My PF Report <a href="https://finright.in/check-pf-withdrawability">finright.in/check-pf-withdrawability</a>', "PF health and withdrawability report: balances, blocked amounts and likely claim issues before filing.", "Production"),
         ('FinRight Website <a href="https://finright.in">finright.in</a>', "Greenfield React and Node.js site on EC2 and S3, deployed with GitHub Actions, Zoho lead capture.", "Production"),
@@ -463,7 +518,7 @@ h1,h2,h3,p,figure,dl,dd{margin:0}
 .nav{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line)}
 .nav .wrap{display:flex;align-items:center;gap:20px;height:56px}
 .nav .me{font-weight:800;color:var(--ink);text-decoration:none;white-space:nowrap}
-.nav ul{display:flex;gap:18px;list-style:none;margin:0 0 0 auto;padding:0;overflow-x:auto;scrollbar-width:none}
+.nav ul{display:flex;gap:14px;list-style:none;margin:0 0 0 auto;padding:0;overflow-x:auto;scrollbar-width:none}
 .nav ul::-webkit-scrollbar{display:none}
 .nav ul a{color:var(--ink-2);text-decoration:none;font-size:14.5px;font-weight:600;white-space:nowrap}
 .nav ul a:hover{color:var(--blue)}
@@ -509,6 +564,7 @@ section{padding:72px 0 0}
 .st small{color:var(--ink-2);font-size:14.5px}
 .st .io{font:500 12.5px/1.5 var(--mono);color:var(--ink-3)}
 
+.flow+.flow:has(.cap){margin-top:38px}
 .dg{margin-top:24px;border:1px solid var(--line);padding:18px 20px 22px;background:#fff linear-gradient(var(--grid) 1px,transparent 1px) 0 0/100% 24px}
 .dg figcaption{font-size:14.5px;font-weight:700;margin-bottom:26px;background:#fff;display:inline-block;padding-right:10px}
 .dg figcaption span{font:600 12px/1 var(--mono);color:var(--ink-3);margin-right:10px;text-transform:uppercase;letter-spacing:.04em}
@@ -608,13 +664,14 @@ HTML = f'''<!DOCTYPE html>
 <header class="nav"><div class="wrap">
   <a class="me" href="#top">Nitin Kumar</a>
   <ul>
-    <li><a href="#map">System map</a></li>
+    <li><a href="#map">Map</a></li>
     <li><a href="#extraction">Extraction</a></li>
     <li><a href="#rules">Rule engine</a></li>
     <li><a href="#claims">Claim agent</a></li>
     <li><a href="#followup">Follow-up</a></li>
     <li><a href="#grievance">Grievance</a></li>
     <li><a href="#screener">Screener</a></li>
+    <li><a href="#transcript">Call notes</a></li>
     <li><a href="#infra">Infra</a></li>
     <li><a href="#other">Other work</a></li>
     <li><a href="#experience">Experience</a></li>
@@ -627,7 +684,7 @@ HTML = f'''<!DOCTYPE html>
   <div>
     <p class="role">Technical Team Lead · Mumbai · 8+ years</p>
     <h1>I build automation that has to work on systems I don't control.</h1>
-    <p>EPFO, CPGRAMS, payment gateways, CRMs. At FinRight I lead seven engineers and still design the hard parts myself: a Chrome extension and browser agents that file PF claims, a rule engine that finds what will block them, and the follow-up that closes each case.</p>
+    <p>EPFO, CPGRAMS, payment gateways, CRMs. At FinRight I lead seven engineers and still design the hard parts myself: a Chrome extension and browser agents that file PF claims, a rule engine that finds what will block them, the follow-up that closes each case, and an AI pipeline that turns advisory calls into cited notes.</p>
     <p>This page is the design notes. For each system: how it flows, what I chose, what I chose it over, and why.</p>
     <div class="acts"><a class="btn" href="#map">Start at the system map</a><a class="btn alt" href="{CV}" target="_blank" rel="noopener">Open resume</a><a class="btn alt" href="mailto:nk9991135923@gmail.com">nk9991135923@gmail.com</a></div>
   </div>
@@ -649,21 +706,21 @@ HTML = f'''<!DOCTYPE html>
 </section>
 {SYSTEMS}
 <section id="infra">
-  <header class="sh"><span class="no">07</span><div><h2>Infrastructure cost</h2><p class="meta">FinRight · AWS and MongoDB Atlas</p></div></header>
+  <header class="sh"><span class="no">08</span><div><h2>Infrastructure cost</h2><p class="meta">FinRight · AWS and MongoDB Atlas</p></div></header>
   <p class="lede">I own releases, monitoring and production incidents on AWS. Two changes cut the bill without touching the product.</p>
-  <figure class="dg"><figcaption><span>Fig 7.1</span>Before and after</figcaption>
+  <figure class="dg"><figcaption><span>Fig 8.1</span>Before and after</figcaption>
     <div class="flow"><div class="n ext"><b>EC2 instances</b><small>running around the clock</small></div><i class="ar"></i><div class="n"><b>Off-hours scheduling</b><small>instances stop outside working hours</small></div><i class="ar"></i><div class="n"><b>−40% EC2 cost</b></div></div>
     <div class="flow"><div class="n ext"><b>MongoDB Atlas</b><small>backups held in Atlas</small></div><i class="ar"></i><div class="n"><b>AWS Backup</b><small>backups moved out of Atlas</small></div><i class="ar"></i><div class="n"><b>−20% Atlas cost</b></div></div>
   </figure>
 </section>
 
 <section id="other">
-  <header class="sh"><span class="no">08</span><div><h2>Other work</h2><p class="meta">One line each</p></div></header>
+  <header class="sh"><span class="no">09</span><div><h2>Other work</h2><p class="meta">One line each</p></div></header>
   {other}
 </section>
 
 <section id="experience">
-  <header class="sh"><span class="no">09</span><div><h2>Experience</h2><p class="meta">Five companies since 2018</p></div></header>
+  <header class="sh"><span class="no">10</span><div><h2>Experience</h2><p class="meta">Five companies since 2018</p></div></header>
   <div class="ol roles" style="margin-top:20px;border-top:1px solid var(--line)">{roles}</div>
   <div class="ol"><div class="o"><div class="on">Education</div><div class="od">B.Tech, UIET, Kurukshetra University, 2014–2018. CGPA 8.1.</div><div class="os"></div></div>
   <div class="o"><div class="on">Recognition</div><div class="od">Skin in the Game Award, Finright Technologies. Recognised by the Sales VP and CTO at Viacom18.</div><div class="os"></div></div></div>
@@ -671,7 +728,7 @@ HTML = f'''<!DOCTYPE html>
 </section>
 </main>
 
-<footer><div class="wrap"><span>Nitin Kumar · Mumbai · <a href="mailto:nk9991135923@gmail.com">nk9991135923@gmail.com</a></span><span>Figures as of 16 Dec 2026. Anything not yet measured is labelled.</span></div></footer>
+<footer><div class="wrap"><span>Nitin Kumar · Mumbai · <a href="mailto:nk9991135923@gmail.com">nk9991135923@gmail.com</a></span><span>Figures as of December 2026. Anything not yet measured is labelled.</span></div></footer>
 </body>
 </html>
 '''
